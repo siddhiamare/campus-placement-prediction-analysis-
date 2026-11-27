@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+venv/
+.env
+
+# Data
+backend/data/db.json
+
+# OS
+.DS_Store
+Thumbs.db
