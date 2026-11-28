@@ -3,6 +3,7 @@ from . import views
 
 urlpatterns = [
     re_path(r'^health/?$', views.health, name='api-health'),
+    re_path(r'^model-metrics/?$', views.model_metrics, name='api-model-metrics'),
     re_path(r'^predict/?$', views.predict, name='api-predict'),
     re_path(r'^chat/?$', views.chat_send, name='api-chat-send'),
     re_path(r'^chat/(?P<session_id>[^/]+)/?$', views.chat_session, name='api-chat-session'),

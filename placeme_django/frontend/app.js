@@ -116,10 +116,17 @@ function renderResult(res) {
     setBar("barInd",  "barIndPct",  bd.industry);
   }, 150);
 
-  // Render rule-based insights from backend
+  // Render ML model info + rule-based insights from backend
   const il = document.getElementById("insightsList");
+  const modelBanner = res.modelInfo
+    ? `<div class="insight-item" style="border-color:var(--accent)">
+         <div class="insight-icon g" style="font-size:0.6rem">ML</div>
+         <div><strong>${res.modelInfo.algorithm}</strong> (Test Accuracy: ${res.modelInfo.testAccuracy ?? "N/A"}%, ROC-AUC: ${res.modelInfo.rocAuc ?? "N/A"}) • ${res.modelInfo.featuresUsed} engineered features</div>
+       </div>`
+    : "";
+
   if (res.insights && res.insights.length) {
-    il.innerHTML = res.insights.map(i =>
+    il.innerHTML = modelBanner + res.insights.map(i =>
       `<div class="insight-item">
          <div class="insight-icon ${i.type === "good" ? "g" : i.type === "warn" ? "w" : "b"}">
            ${i.type === "good" ? "✓" : i.type === "warn" ? "!" : "✗"}

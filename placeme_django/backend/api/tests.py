@@ -3,42 +3,69 @@ from django.test import TestCase
 
 
 class PlaceMeDjangoApiTests(TestCase):
-    def test_health_and_frontend_serving(self):
+    def test_health_model_metrics_and_frontend_serving(self):
         health = self.client.get('/api/health')
         self.assertEqual(health.status_code, 200)
         self.assertEqual(health.json()['framework'], 'Django')
+        self.assertTrue(health.json()['mlEnabled'])
+
+        metrics = self.client.get('/api/model-metrics')
+        self.assertEqual(metrics.status_code, 200)
+        metrics_data = metrics.json()
+        self.assertEqual(metrics_data['datasetRowsCleaned'], 1200)
+        self.assertIn('selectedModel', metrics_data)
 
         home = self.client.get('/')
         self.assertEqual(home.status_code, 200)
 
-    def test_predict_and_profile_persistence(self):
-        resp = self.client.post(
+    def test_ml_predict_and_profile_persistence(self):
+        strong_resp = self.client.post(
             '/api/predict',
             data=json.dumps({
-                'cgpa': 8.4,
-                'ssc': 88,
-                'hsc': 85,
+                'cgpa': 8.6,
+                'ssc': 90,
+                'hsc': 88,
                 'backlogs': 0,
-                'intern': 1,
-                'projects': 2,
+                'intern': 2,
+                'projects': 3,
                 'cp': 2,
-                'skills': 4,
-                'skillNames': ['DSA', 'Python', 'SQL', 'Django'],
+                'skills': 5,
+                'skillNames': ['DSA', 'Python', 'SQL', 'Django', 'React'],
                 'year': 'Final',
                 'userId': 'student_1',
                 'aiAnalysis': True,
             }),
             content_type='application/json',
         )
-        self.assertEqual(resp.status_code, 200)
-        body = resp.json()
-        self.assertTrue(body['success'])
-        self.assertGreater(body['probability'], 50)
-        self.assertIn('aiAnalysis', body)
+        self.assertEqual(strong_resp.status_code, 200)
+        strong_body = strong_resp.json()
+        self.assertTrue(strong_body['success'])
+        self.assertGreater(strong_body['probability'], 70)
+        self.assertIn('modelInfo', strong_body)
+        self.assertEqual(strong_body['modelInfo']['featuresUsed'], 12)
+        self.assertIn('aiAnalysis', strong_body)
+
+        weak_resp = self.client.post(
+            '/api/predict',
+            data=json.dumps({
+                'cgpa': 5.5,
+                'ssc': 55,
+                'hsc': 52,
+                'backlogs': 3,
+                'intern': 0,
+                'projects': 0,
+                'cp': 0,
+                'skills': 1,
+                'year': '2nd',
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(weak_resp.status_code, 200)
+        self.assertLess(weak_resp.json()['probability'], strong_body['probability'])
 
         latest = self.client.get('/api/profile/student_1/latest')
         self.assertEqual(latest.status_code, 200)
-        self.assertEqual(latest.json()['profile']['cgpa'], 8.4)
+        self.assertEqual(latest.json()['profile']['cgpa'], 8.6)
 
     def test_chat_resume_interview_and_roadmap(self):
         chat = self.client.post(

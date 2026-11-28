@@ -6,7 +6,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from utils.ai_helper import _analyze_resume, call_claude
-from utils.scorer import compute_score
+from utils.scorer import compute_score, get_model_metrics
 from .models import ChatMessage, StudentProfile
 
 
@@ -36,12 +36,14 @@ def _clear_chat(session_id: str):
 def health(request):
     return JsonResponse({
         'status': 'ok',
-        'message': 'PlaceMe Django API is running',
+        'message': 'PlaceMe Django + ML API is running',
         'framework': 'Django',
         'djangoVersion': django.get_version(),
-        'version': '2.0.0',
+        'mlEnabled': True,
+        'version': '2.1.0',
         'endpoints': [
             'POST /api/predict',
+            'GET  /api/model-metrics',
             'POST /api/chat',
             'GET  /api/chat/<session_id>',
             'DELETE /api/chat/<session_id>',
@@ -54,6 +56,11 @@ def health(request):
             'GET  /api/profile/<user_id>/latest',
         ],
     })
+
+
+@require_http_methods(['GET'])
+def model_metrics(request):
+    return JsonResponse({'success': True, **get_model_metrics()})
 
 
 # ── Predictor ─────────────────────────────────────────────────

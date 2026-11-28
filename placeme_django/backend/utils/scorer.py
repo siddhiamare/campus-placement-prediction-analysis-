@@ -1,102 +1,124 @@
-# backend/utils/scorer.py
-# Placement probability scoring algorithm
-# Simulates logistic-regression style weighted scoring across 8 parameters
+import json
+from pathlib import Path
+import joblib
+import pandas as pd
+
+from ml.features import FEATURE_COLUMNS, clean_and_engineer_dataframe
+
+ML_DIR = Path(__file__).resolve().parent.parent / 'ml'
+MODEL_PATH = ML_DIR / 'placement_model.joblib'
+METRICS_PATH = ML_DIR / 'model_metrics.json'
+
+_MODEL_CACHE = None
+_METRICS_CACHE = None
+
+
+def _get_model_and_metrics():
+    global _MODEL_CACHE, _METRICS_CACHE
+    if _MODEL_CACHE is None:
+        if not MODEL_PATH.exists():
+            from ml.train_model import train_and_save
+            train_and_save()
+        _MODEL_CACHE = joblib.load(MODEL_PATH)
+
+    if _METRICS_CACHE is None and METRICS_PATH.exists():
+        with open(METRICS_PATH, 'r', encoding='utf-8') as f:
+            _METRICS_CACHE = json.load(f)
+
+    return _MODEL_CACHE, (_METRICS_CACHE or {})
+
+
+def get_model_metrics() -> dict:
+    """Return persisted training/evaluation metrics for the active scikit-learn model."""
+    _, metrics = _get_model_and_metrics()
+    return metrics
+
 
 def compute_score(cgpa, ssc, hsc, backlogs, intern, projects, cp, skills, year):
     """
-    Compute placement probability score.
-
-    Parameters
-    ----------
-    cgpa     : float  (5.0 – 10.0)
-    ssc      : int    (40 – 100)   percentage
-    hsc      : int    (40 – 100)   percentage
-    backlogs : int    (0=none, 1=one, 2=two, 3=three+)
-    intern   : int    (0=none, 1=one, 2=multiple, 3=PPO)
-    projects : int    (0=none, 1=1-2, 2=3-5, 3=5+)
-    cp       : int    (0=inactive, 1=beginner, 2=intermediate, 3=advanced)
-    skills   : int    count of selected tech skills
-    year     : str    "2nd" | "3rd" | "Final"
-
-    Returns
-    -------
-    dict with probability (int), breakdown (dict), insights (list)
+    Predict placement probability using a trained scikit-learn Pipeline
+    (StandardScaler + classifier) and engineered pandas features, paired
+    with domain breakdown percentages and personalized insights.
     """
+    model, metrics = _get_model_and_metrics()
 
-    # ── Academics (max 46 pts) ──────────────────────────────
-    acad = 0.0
-    acad += min(30.0, ((cgpa - 5.0) / 5.0) * 30.0)   # CGPA: 30 pts
-    acad += min(8.0,  (ssc / 100.0) * 8.0)             # SSC:   8 pts
-    acad += min(8.0,  (hsc / 100.0) * 8.0)             # HSC:   8 pts
-    backlog_penalty = [0, 5, 10, 18][min(backlogs, 3)]
-    acad -= backlog_penalty
-    acad  = max(0.0, acad)
+    raw_row = pd.DataFrame([{
+        'cgpa': cgpa,
+        'ssc': ssc,
+        'hsc': hsc,
+        'backlogs': backlogs,
+        'intern': intern,
+        'projects': projects,
+        'cp': cp,
+        'skills': skills,
+        'year': year,
+    }])
+    processed = clean_and_engineer_dataframe(raw_row)
+    X = processed[FEATURE_COLUMNS]
 
-    # ── Technical (max 32 pts) ──────────────────────────────
-    tech = 0.0
-    tech += min(20.0, skills * 3.2)                     # Skills: 20 pts
-    tech += [0, 3, 8, 12][min(cp, 3)]                   # CP:     12 pts
-    tech  = max(0.0, min(32.0, tech))
+    raw_prob = float(model.predict_proba(X)[0][1])
+    prob = max(5, min(97, round(raw_prob * 100)))
 
-    # ── Industry Readiness (max 30 pts) ─────────────────────
-    ind  = 0.0
-    ind += [0, 8, 14, 18][min(intern, 3)]               # Internship: 18 pts
-    ind += [0, 4,  9, 12][min(projects, 3)]             # Projects:   12 pts
-    ind  = max(0.0, min(30.0, ind))
+    # Section breakdown percentages for UI progress bars
+    acad = max(
+        0.0,
+        min(30.0, ((cgpa - 5.0) / 5.0) * 30.0)
+        + min(8.0, (ssc / 100.0) * 8.0)
+        + min(8.0, (hsc / 100.0) * 8.0)
+        - [0, 5, 10, 18][min(backlogs, 3)],
+    )
+    tech = max(0.0, min(32.0, min(20.0, skills * 3.2) + [0, 3, 8, 12][min(cp, 3)]))
+    ind = max(0.0, min(30.0, [0, 8, 14, 18][min(intern, 3)] + [0, 4, 9, 12][min(projects, 3)]))
 
-    # ── Final probability ────────────────────────────────────
-    MAX_SCORE = 46.0 + 32.0 + 30.0   # 108
-    raw_total = acad + tech + ind
-    prob      = round((raw_total / MAX_SCORE) * 100)
-
-    if year == "Final":
-        prob = min(100, prob + 5)       # slight bonus for final year
-
-    prob = max(5, min(97, prob))        # clamp to [5, 97]
-
-    # ── Breakdown percentages ────────────────────────────────
     breakdown = {
-        "academics": round((acad / 46.0) * 100),
-        "technical": round((tech / 32.0) * 100),
-        "industry":  round((ind  / 30.0) * 100),
+        'academics': round((acad / 46.0) * 100),
+        'technical': round((tech / 32.0) * 100),
+        'industry': round((ind / 30.0) * 100),
     }
 
-    # ── Rule-based insights ──────────────────────────────────
     insights = []
-
     if cgpa >= 8.0:
-        insights.append({"type": "good", "text": "Excellent CGPA — most companies shortlist 7.5+. You're in a strong position."})
+        insights.append({'type': 'good', 'text': 'Excellent CGPA — most companies shortlist 7.5+. You are in a strong position.'})
     elif cgpa >= 7.0:
-        insights.append({"type": "warn", "text": f"CGPA {cgpa} is decent but some MNCs require 7.5+. Strong projects can compensate."})
+        insights.append({'type': 'warn', 'text': f'CGPA {cgpa} is decent but some MNCs require 7.5+. Strong projects can compensate.'})
     else:
-        insights.append({"type": "bad",  "text": "Low CGPA reduces shortlisting chances. Focus on projects and skills to stand out."})
+        insights.append({'type': 'bad', 'text': 'Low CGPA reduces shortlisting chances. Focus on projects and skills to stand out.'})
 
     if backlogs > 0:
-        insights.append({"type": "bad",  "text": f"{backlogs} active backlog(s) — many campus drives disqualify you. Clear them immediately."})
+        insights.append({'type': 'bad', 'text': f'{backlogs} active backlog(s) — many campus drives disqualify you. Clear them immediately.'})
     else:
-        insights.append({"type": "good", "text": "Clean academic record — no backlog restrictions apply."})
+        insights.append({'type': 'good', 'text': 'Clean academic record — no backlog restrictions apply.'})
 
     if intern >= 2:
-        insights.append({"type": "good", "text": "Multiple internships significantly boost recruiter confidence in your profile."})
+        insights.append({'type': 'good', 'text': 'Multiple internships significantly boost recruiter confidence in your profile.'})
     elif intern == 1:
-        insights.append({"type": "warn", "text": "One internship is good. A 2nd or a strong personal project will strengthen further."})
+        insights.append({'type': 'warn', 'text': 'One internship is good. A 2nd or a strong personal project will strengthen further.'})
     else:
-        insights.append({"type": "bad",  "text": "No internship experience — build 2–3 deployed projects to compensate."})
+        insights.append({'type': 'bad', 'text': 'No internship experience — build 2–3 deployed projects to compensate.'})
 
     if skills >= 4:
-        insights.append({"type": "good", "text": f"{skills} skills selected. Ensure you have deep expertise in at least 2 of them."})
+        insights.append({'type': 'good', 'text': f'{skills} skills selected. Ensure you have deep expertise in at least 2 of them.'})
     elif skills >= 2:
-        insights.append({"type": "warn", "text": f"Only {skills} skills — add 2 more relevant tech skills for better positioning."})
+        insights.append({'type': 'warn', 'text': f'Only {skills} skills — add 2 more relevant tech skills for better positioning.'})
     else:
-        insights.append({"type": "bad",  "text": "Very few skills — recruiters expect DSA + at least one full tech stack."})
+        insights.append({'type': 'bad', 'text': 'Very few skills — recruiters expect DSA + at least one full tech stack.'})
 
     if cp >= 2:
-        insights.append({"type": "good", "text": "CP experience will help in online assessment rounds at most product companies."})
+        insights.append({'type': 'good', 'text': 'CP experience will help in online assessment rounds at most product companies.'})
     else:
-        insights.append({"type": "warn", "text": "Solve 2–3 LeetCode problems daily to prepare for OA rounds."})
+        insights.append({'type': 'warn', 'text': 'Solve 2–3 LeetCode problems daily to prepare for OA rounds.'})
 
+    model_stats = metrics.get('metrics', {})
     return {
-        "probability": prob,
-        "breakdown":   breakdown,
-        "insights":    insights,
+        'probability': prob,
+        'breakdown': breakdown,
+        'insights': insights,
+        'modelInfo': {
+            'algorithm': metrics.get('selectedModel', 'LogisticRegression'),
+            'testAccuracy': model_stats.get('testAccuracy'),
+            'rocAuc': model_stats.get('rocAuc'),
+            'f1Score': model_stats.get('f1Score'),
+            'prediction': 'Placed' if prob >= 50 else 'Needs Improvement',
+            'featuresUsed': len(FEATURE_COLUMNS),
+        },
     }

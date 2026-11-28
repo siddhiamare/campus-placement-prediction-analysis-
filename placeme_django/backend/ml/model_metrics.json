@@ -1,0 +1,76 @@
+{
+  "selectedModel": "LogisticRegression",
+  "datasetRowsRaw": 1215,
+  "datasetRowsCleaned": 1200,
+  "missingValuesImputed": 42,
+  "duplicatesRemoved": 15,
+  "trainSamples": 960,
+  "testSamples": 240,
+  "featuresCount": 12,
+  "features": [
+    "cgpa",
+    "ssc",
+    "hsc",
+    "backlogs",
+    "intern",
+    "projects",
+    "cp",
+    "skills",
+    "year_encoded",
+    "academic_index",
+    "practical_index",
+    "eligibility_flag"
+  ],
+  "metrics": {
+    "cvAccuracy": 96.98,
+    "testAccuracy": 97.92,
+    "f1Score": 0.9888,
+    "rocAuc": 0.9934
+  },
+  "modelComparison": {
+    "LogisticRegression": {
+      "cvAccuracy": 96.98,
+      "testAccuracy": 97.92,
+      "f1Score": 0.9888,
+      "rocAuc": 0.9934
+    },
+    "RandomForestClassifier": {
+      "cvAccuracy": 95.31,
+      "testAccuracy": 95.83,
+      "f1Score": 0.978,
+      "rocAuc": 0.9784
+    },
+    "GradientBoostingClassifier": {
+      "cvAccuracy": 95.73,
+      "testAccuracy": 96.67,
+      "f1Score": 0.9822,
+      "rocAuc": 0.9726
+    }
+  },
+  "topFeatures": [
+    {
+      "feature": "backlogs",
+      "importance": 20.83
+    },
+    {
+      "feature": "practical_index",
+      "importance": 15.16
+    },
+    {
+      "feature": "cgpa",
+      "importance": 12.15
+    },
+    {
+      "feature": "academic_index",
+      "importance": 12.13
+    },
+    {
+      "feature": "intern",
+      "importance": 10.9
+    },
+    {
+      "feature": "cp",
+      "importance": 9.08
+    }
+  ]
+}
